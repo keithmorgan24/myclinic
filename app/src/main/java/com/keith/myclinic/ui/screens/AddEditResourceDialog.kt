@@ -6,12 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,12 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,7 +35,6 @@ import com.keith.myclinic.ui.theme.DarkSurface
 import com.keith.myclinic.ui.theme.DarkSurfaceBorder
 import com.keith.myclinic.ui.theme.DarkSurfaceVariant
 import com.keith.myclinic.ui.theme.SupabaseEmerald
-import com.keith.myclinic.ui.theme.TextMuted
 import com.keith.myclinic.ui.theme.TextPrimary
 import com.keith.myclinic.ui.theme.TextSecondary
 
@@ -53,6 +46,7 @@ fun AddEditResourceDialog(
         id: String?,
         name: String,
         category: ResourceCategory,
+        customLabel: String?,
         quantity: Int,
         reorderThreshold: Int,
         location: String,
@@ -61,9 +55,10 @@ fun AddEditResourceDialog(
 ) {
     var name by remember { mutableStateOf(initialResource?.name ?: "") }
     var category by remember { mutableStateOf(initialResource?.category ?: ResourceCategory.MEDICINE) }
+    var customLabel by remember { mutableStateOf(initialResource?.customLabel ?: "") }
     var quantityText by remember { mutableStateOf(initialResource?.quantity?.toString() ?: "50") }
     var thresholdText by remember { mutableStateOf(initialResource?.reorderThreshold?.toString() ?: "10") }
-    var location by remember { mutableStateOf(initialResource?.location ?: "Main Dispensary - Shelf A") }
+    var location by remember { mutableStateOf(initialResource?.location ?: "Main Dispensary") }
     var notes by remember { mutableStateOf(initialResource?.notes ?: "") }
 
     var isCategoryDropdownOpen by remember { mutableStateOf(false) }
@@ -84,7 +79,7 @@ fun AddEditResourceDialog(
         containerColor = DarkSurface,
         title = {
             Text(
-                text = if (initialResource == null) "Add Clinic Supply" else "Edit Supply Details",
+                text = if (initialResource == null) "Add New Clinic Supply" else "Edit Supply Details",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
@@ -102,7 +97,7 @@ fun AddEditResourceDialog(
                     value = name,
                     onValueChange = { name = it; errorMessage = null },
                     label = { Text("Item Name") },
-                    placeholder = { Text("e.g. Amoxicillin 500mg") },
+                    placeholder = { Text("e.g. Paracetamol 500mg") },
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -136,6 +131,16 @@ fun AddEditResourceDialog(
                         }
                     }
                 }
+
+                // Custom Label / Tag
+                OutlinedTextField(
+                    value = customLabel,
+                    onValueChange = { customLabel = it },
+                    label = { Text("Custom Label / Tag (optional)") },
+                    placeholder = { Text("e.g. Emergency Stock, Donor A, Ward 3") },
+                    colors = textFieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // Quantity and Threshold
                 Row(
@@ -174,7 +179,7 @@ fun AddEditResourceDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes (Batch # / Expiry)") },
+                    label = { Text("Notes / Expiry") },
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -201,6 +206,7 @@ fun AddEditResourceDialog(
                         initialResource?.id,
                         name.trim(),
                         category,
+                        customLabel.trim().ifEmpty { null },
                         qty,
                         th,
                         location.trim(),

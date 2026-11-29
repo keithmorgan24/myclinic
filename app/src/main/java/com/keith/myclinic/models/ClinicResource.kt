@@ -5,8 +5,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ClinicResource(
     val id: String,
+    val clinicId: String = "default-clinic",
     val name: String,
     val category: ResourceCategory,
+    val customLabel: String? = null,
     val quantity: Int,
     val reorderThreshold: Int,
     val location: String,
