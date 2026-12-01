@@ -29,16 +29,8 @@ class AuthRepository(context: Context) {
     private val _currentUser = MutableStateFlow<UserProfile?>(null)
     val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
 
-    // Pre-seeded staff roster for Super Admin management & offline triage
-    private val _staffRoster = MutableStateFlow(
-        listOf(
-            UserProfile("staff-1", "superadmin@myclinic.org", "Super Admin Keith", UserRole.SUPER_ADMIN),
-            UserProfile("staff-2", "mary.nurse@myclinic.org", "Nurse Mary", UserRole.NURSE),
-            UserProfile("staff-3", "john.doctor@myclinic.org", "Dr. John", UserRole.DOCTOR),
-            UserProfile("staff-4", "grace.lab@myclinic.org", "Lab Tech Grace", UserRole.LAB_TECH),
-            UserProfile("staff-5", "keith.admin@myclinic.org", "Admin Keith", UserRole.ADMIN)
-        )
-    )
+    // Staff roster populated strictly from registered Supabase user accounts
+    private val _staffRoster = MutableStateFlow<List<UserProfile>>(emptyList())
     val staffRoster: StateFlow<List<UserProfile>> = _staffRoster.asStateFlow()
 
     init {
@@ -51,7 +43,6 @@ class AuthRepository(context: Context) {
             val profile = runCatching { json.decodeFromString<UserProfile>(cachedJson) }.getOrNull()
             _currentUser.value = profile
         } else {
-            // First time launch: no cached user, start at Welcome / Onboarding flow
             _currentUser.value = null
         }
     }
@@ -65,20 +56,22 @@ class AuthRepository(context: Context) {
         }
     }
 
-    suspend fun login(email: String, password: String):Result<UserProfile> = withContext(Dispatchers.IO) {
+    suspend fun login(email: String, password: String): Result<UserProfile> = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim()
 
-        // 1. Special Super Admin Credentials check
-        if (cleanEmail.equals("superadmin@myclinic.org", ignoreCase = true) && password == "AdminPassword2026!") {
-            val superAdmin = _staffRoster.value.first { it.role == UserRole.SUPER_ADMIN }
-            saveCachedUser(superAdmin)
-            return@withContext Result.success(superAdmin)
+        // 1. Check if email exists in database profiles table
+        val emailCheck = runCatching {
+            ApiClient.apiService.checkEmailExists("eq.$cleanEmail")
+        }.getOrNull()
+
+        if (emailCheck != null && emailCheck.isSuccessful) {
+            val foundUsers = emailCheck.body() ?: emptyList()
+            if (foundUsers.isEmpty()) {
+                return@withContext Result.failure(Exception("EMAIL_NOT_REGISTERED"))
+            }
         }
 
-        // 2. Offline Staff Triage Bypass (if matched locally)
-        val matchedStaff = _staffRoster.value.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }
-
-        // 3. Cloud Auth with Supabase
+        // 2. Authenticate strictly with Supabase Auth cloud backend
         val remoteResult = runCatching {
             ApiClient.apiService.login(LoginRequest(cleanEmail, password))
         }
@@ -86,12 +79,32 @@ class AuthRepository(context: Context) {
         if (remoteResult.isSuccess && remoteResult.getOrNull()?.isSuccessful == true) {
             val body = remoteResult.getOrNull()?.body()
             val userDto = body?.user
-            val roleStr = userDto?.userMetadata?.get("role") ?: "NURSE"
-            val fullName = userDto?.userMetadata?.get("fullName") ?: cleanEmail.substringBefore("@")
-            val role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.NURSE)
+            val userId = userDto?.id ?: UUID.randomUUID().toString()
+
+            // Fetch profile details from public.profiles table in Supabase if available
+            val profileFetch = runCatching {
+                ApiClient.apiService.fetchProfile("eq.$userId")
+            }.getOrNull()
+
+            var role = UserRole.NURSE
+            var fullName = cleanEmail.substringBefore("@")
+
+            if (profileFetch != null && profileFetch.isSuccessful) {
+                val profiles = profileFetch.body() ?: emptyList()
+                if (profiles.isNotEmpty()) {
+                    val p = profiles.first()
+                    val roleStr = p["role"]?.toString() ?: "NURSE"
+                    fullName = p["full_name"]?.toString() ?: fullName
+                    role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.NURSE)
+                }
+            } else {
+                val roleStr = userDto?.userMetadata?.get("role") ?: "NURSE"
+                fullName = userDto?.userMetadata?.get("fullName") ?: fullName
+                role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.NURSE)
+            }
 
             val profile = UserProfile(
-                id = userDto?.id ?: UUID.randomUUID().toString(),
+                id = userId,
                 email = cleanEmail,
                 fullName = fullName,
                 role = role
@@ -100,17 +113,10 @@ class AuthRepository(context: Context) {
             return@withContext Result.success(profile)
         }
 
-        // If network failed but matched local staff (offline clinic operation)
-        if (matchedStaff != null && password.length >= 6) {
-            saveCachedUser(matchedStaff)
-            return@withContext Result.success(matchedStaff)
-        }
-
-        val err = remoteResult.exceptionOrNull()?.message ?: "Invalid email or password. Offline staff can use triage credentials."
-        return@withContext Result.failure(Exception(err))
+        return@withContext Result.failure(Exception("INCORRECT_PASSWORD"))
     }
 
-    suspend fun signUp(email: String, password: String, fullName: String, role: UserRole): Result<UserProfile> = withContext(Dispatchers.IO) {
+    suspend fun signUp(email: String, password: String, fullName: String, role: UserRole, clinicId: String? = null): Result<UserProfile> = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim()
         val cleanName = fullName.trim()
 
@@ -127,18 +133,26 @@ class AuthRepository(context: Context) {
             ApiClient.apiService.signUp(request)
         }
 
-        val newProfile = UserProfile(
-            id = UUID.randomUUID().toString(),
-            email = cleanEmail,
-            fullName = cleanName,
-            role = role
-        )
+        if (remoteResult.isSuccess && remoteResult.getOrNull()?.isSuccessful == true) {
+            val body = remoteResult.getOrNull()?.body()
+            val userDto = body?.user
+            val userId = userDto?.id ?: UUID.randomUUID().toString()
 
-        // Add to local roster
-        _staffRoster.value = _staffRoster.value + newProfile
-        saveCachedUser(newProfile)
+            val profile = UserProfile(
+                id = userId,
+                email = cleanEmail,
+                fullName = cleanName,
+                role = role
+            )
 
-        return@withContext Result.success(newProfile)
+            _staffRoster.value = _staffRoster.value + profile
+            saveCachedUser(profile)
+            return@withContext Result.success(profile)
+        }
+
+        val errBody = remoteResult.getOrNull()?.errorBody()?.string()
+        val err = errBody ?: remoteResult.exceptionOrNull()?.message ?: "Registration failed via Supabase Auth."
+        return@withContext Result.failure(Exception(err))
     }
 
     suspend fun recoverPassword(email: String): Result<String> = withContext(Dispatchers.IO) {
@@ -150,8 +164,8 @@ class AuthRepository(context: Context) {
         if (remoteResult.isSuccess && remoteResult.getOrNull()?.isSuccessful == true) {
             return@withContext Result.success("Password reset instructions dispatched to $cleanEmail via Supabase Auth.")
         } else {
-            // Friendly fallback if offline
-            return@withContext Result.success("Password recovery requested for $cleanEmail. Check your inbox once network reconnects.")
+            val err = remoteResult.getOrNull()?.errorBody()?.string() ?: "Failed to send recovery email."
+            return@withContext Result.failure(Exception(err))
         }
     }
 
@@ -186,7 +200,7 @@ class AuthRepository(context: Context) {
         if (response != null && response.isSuccessful) {
             Result.success(Unit)
         } else {
-            val errorMsg = response?.errorBody()?.string() ?: "Supabase rejection. Ensure columns (id, name, location, type, admin_email, access_code) exist in clinics table."
+            val errorMsg = response?.errorBody()?.string() ?: "Supabase rejection. Ensure columns exist in clinics table."
             Result.failure(Exception(errorMsg))
         }
     }

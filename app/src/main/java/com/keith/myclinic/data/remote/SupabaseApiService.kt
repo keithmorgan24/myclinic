@@ -12,6 +12,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Query
 
 interface SupabaseApiService {
 
@@ -23,6 +24,24 @@ interface SupabaseApiService {
     suspend fun createClinic(
         @Body clinic: Clinic
     ): Response<Unit>
+
+    // Profiles check & management
+    @GET("rest/v1/profiles")
+    suspend fun checkEmailExists(
+        @Query("email") emailFilter: String,
+        @Query("select") select: String = "email"
+    ): Response<List<Map<String, String>>>
+
+    @POST("rest/v1/profiles")
+    suspend fun insertProfile(
+        @Body profileMap: Map<String, @JvmSuppressWildcards Any?>
+    ): Response<Unit>
+
+    @GET("rest/v1/profiles")
+    suspend fun fetchProfile(
+        @Query("id") idFilter: String,
+        @Query("select") select: String = "*"
+    ): Response<List<Map<String, Any?>>>
 
     // Clinic Inventory Sync & RPC
     @POST("rest/v1/rpc/sync_resource_mutation")

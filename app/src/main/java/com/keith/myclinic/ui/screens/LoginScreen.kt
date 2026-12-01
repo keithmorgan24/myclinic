@@ -1,5 +1,11 @@
 package com.keith.myclinic.ui.screens
 
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,11 +18,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -56,7 +64,6 @@ import com.keith.myclinic.models.UserProfile
 import com.keith.myclinic.models.UserRole
 import com.keith.myclinic.ui.theme.DarkSurface
 import com.keith.myclinic.ui.theme.DarkSurfaceBorder
-import com.keith.myclinic.ui.theme.DarkSurfaceVariant
 import com.keith.myclinic.ui.theme.MyclinicTheme
 import com.keith.myclinic.ui.theme.ObsidianBackground
 import com.keith.myclinic.ui.theme.SupabaseEmerald
@@ -72,17 +79,51 @@ fun LoginScreen(
     onNavigateToForgotPassword: () -> Unit,
     onPerformLogin: (String, String, (Result<UserProfile>) -> Unit) -> Unit
 ) {
-    var email by remember { mutableStateOf("mary.nurse@myclinic.org") }
-    var password by remember { mutableStateOf("ClinicPass2026!") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var isPasswordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val view = LocalView.current
+    LaunchedEffect(view) {
+        fun clearAutofillHighlight(v: View) {
+            if (v is EditText) {
+                if (Build.VERSION.SDK_INT >= 27) {
+                    try {
+                        val method = TextView::class.java.getMethod("setAutofilledHighlightColor", android.content.res.ColorStateList::class.java)
+                        method.invoke(v, android.content.res.ColorStateList.valueOf(AndroidColor.TRANSPARENT))
+                    } catch (_: Exception) {}
+                }
+                v.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        try {
+                            v.background = null
+                            v.invalidate()
+                        } catch (_: Exception) {}
+                    }
+                })
+            } else if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    clearAutofillHighlight(v.getChildAt(i))
+                }
+            }
+        }
+        clearAutofillHighlight(view)
+    }
+
+    fun isValidEmail(target: CharSequence): Boolean {
+        return android.util.Patterns.EMAIL_ADDRESS.matcher(target).matches()
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
             .padding(horizontal = 24.dp)
+            .imePadding()
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -124,140 +165,127 @@ fun LoginScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        // Quick Role Demo Shortcuts Pill
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
-            border = BorderStroke(1.dp, DarkSurfaceBorder)
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = "QUICK ROLE DEMO LOGINS",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SupabaseEmeraldBright,
-                    letterSpacing = 1.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    RoleQuickButton(
-                        label = "Nurse Mary",
-                        role = "NURSE",
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        email = "mary.nurse@myclinic.org"
-                        password = "ClinicPass2026!"
-                    }
-                    RoleQuickButton(
-                        label = "Super Admin",
-                        role = "ROOT",
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        email = "superadmin@myclinic.org"
-                        password = "AdminPassword2026!"
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Error message if any
+        // Error message if any (Smart human-friendly parsing)
         if (errorMessage != null) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF3F1515)),
-                border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE53935)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3F1515)),
+                border = BorderStroke(1.dp, Color(0xFFE53935)),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text(
-                    text = errorMessage ?: "",
-                    color = androidx.compose.ui.graphics.Color(0xFFFF8A80),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = errorMessage ?: "",
+                        color = Color(0xFFFF8A80),
+                        fontSize = 12.sp
+                    )
+                    if (errorMessage?.contains("not registered") == true || errorMessage?.contains("incorrect") == true) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Click here to Create Account",
+                            color = SupabaseEmeraldBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { onNavigateToRegister() }
+                        )
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Email Field
-        OutlinedTextField(
-            value = email,
-            onValueChange = {
-                email = it
-                errorMessage = null
-            },
-            label = { Text("Staff Email", color = TextSecondary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Email,
-                    contentDescription = "Email",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SupabaseEmerald,
-                unfocusedBorderColor = DarkSurfaceBorder,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                cursorColor = SupabaseEmeraldBright,
-                focusedContainerColor = DarkSurface,
-                unfocusedContainerColor = DarkSurface
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        )
+        // Email Field (Wrapped to intercept autofill highlight)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(DarkSurface)
+        ) {
+            OutlinedTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    errorMessage = null
+                },
+                label = { Text("Staff Email", color = TextSecondary) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Email,
+                        contentDescription = "Email",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SupabaseEmerald,
+                    unfocusedBorderColor = DarkSurfaceBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = SupabaseEmeraldBright,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Password Field
-        OutlinedTextField(
-            value = password,
-            onValueChange = {
-                password = it
-                errorMessage = null
-            },
-            label = { Text("Password", color = TextSecondary) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Password",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            },
-            trailingIcon = {
-                IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+        // Password Field (Wrapped to intercept autofill highlight)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(DarkSurface)
+        ) {
+            OutlinedTextField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    errorMessage = null
+                },
+                label = { Text("Password", color = TextSecondary) },
+                leadingIcon = {
                     Icon(
-                        imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = "Toggle password",
-                        tint = TextMuted,
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Password",
+                        tint = TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
-                }
-            },
-            visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SupabaseEmerald,
-                unfocusedBorderColor = DarkSurfaceBorder,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                cursorColor = SupabaseEmeraldBright,
-                focusedContainerColor = DarkSurface,
-                unfocusedContainerColor = DarkSurface
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        )
+                },
+                trailingIcon = {
+                    IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+                        Icon(
+                            imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = "Toggle password",
+                            tint = TextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                },
+                visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SupabaseEmerald,
+                    unfocusedBorderColor = DarkSurfaceBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = SupabaseEmeraldBright,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -285,13 +313,24 @@ fun LoginScreen(
                     errorMessage = "Please enter both email and password."
                     return@Button
                 }
+                if (!isValidEmail(email)) {
+                    errorMessage = "The email address entered is invalid. Please check the format."
+                    return@Button
+                }
                 isLoading = true
                 errorMessage = null
                 onPerformLogin(email, password) { result ->
                     isLoading = false
                     result.fold(
                         onSuccess = { profile -> onLoginSuccess(profile) },
-                        onFailure = { err -> errorMessage = err.message ?: "Authentication failed." }
+                        onFailure = { err ->
+                            val rawMsg = err.message ?: ""
+                            errorMessage = when {
+                                rawMsg.contains("EMAIL_NOT_REGISTERED") -> "The email is not registered to any account. Kindly check your email or create a new account."
+                                rawMsg.contains("INCORRECT_PASSWORD") -> "Incorrect password. Please check your password and try again."
+                                else -> "Authentication failed. Please check your credentials."
+                            }
+                        }
                     )
                 }
             },
@@ -342,39 +381,6 @@ fun LoginScreen(
         }
 
         Spacer(modifier = Modifier.height(40.dp))
-    }
-}
-
-@Composable
-private fun RoleQuickButton(
-    label: String,
-    role: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(DarkSurfaceVariant)
-            .border(1.dp, DarkSurfaceBorder, RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            Text(
-                text = role,
-                fontSize = 9.sp,
-                color = SupabaseEmeraldBright,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
     }
 }
 
